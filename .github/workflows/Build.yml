@@ -31,6 +31,12 @@ jobs:
         run: |
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
 
+      - name: Apply SUSFS patch
+        run: |
+          git clone --depth=1 -b gki-android13-5.15 https://gitlab.com/simonpunk/susfs4ksu.git ../susfs4ksu
+          cp ../susfs4ksu/kernel_patches/include/linux/* include/linux/
+          cp ../susfs4ksu/kernel_patches/fs/* fs/
+          patch -p1 < ../susfs4ksu/kernel_patches/50_add_susfs_in_gki-android13-5.15.patch 
       - name: Build
         shell: bash
         run: |
@@ -40,4 +46,12 @@ jobs:
             CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           $MK gki_defconfig vendor/sapphire_GKI.config
           scripts/config --file out/.config \
-            -e KSU -e KPROBES -e H 
+                    -e KSU -e KSU_SUSFS -e KPROBES
+          $MK olddefconfig
+          $MK
+
+      - name: Upload kernel image
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-susfs
+          path: out/arch/arm64/boot/Image*
