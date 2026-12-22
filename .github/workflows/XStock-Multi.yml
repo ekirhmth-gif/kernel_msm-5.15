@@ -387,7 +387,16 @@ jobs:
           
           # Clone SUSFS4KSU for kernel patches only (not KSU integration)
           echo "📦 Cloning SUSFS4KSU for kernel patches..."
-          git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b gki-android13-5.15
+          # GKI only: pin the verified SUSFS v2.4.0 Android 13 / 5.15 commit.
+          # CLO remains on its existing SUSFS source and integration.
+          if [ "${{ matrix.kernel.name }}" = "GKI" ]; then
+            git init susfs4ksu
+            git -C susfs4ksu remote add origin https://gitlab.com/simonpunk/susfs4ksu.git
+            git -C susfs4ksu fetch --depth=1 origin 50603784323cff57fac4bd751429c6b7b88b83dd
+            git -C susfs4ksu checkout --detach FETCH_HEAD
+          else
+            git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b gki-android13-5.15 susfs4ksu
+          fi
 
           # echo "☣️ Applying namespace.c Fake Patch (if applicable)"
           # if grep -q '^#include <trace/hooks/blk.h>$' fs/namespace.c; then
