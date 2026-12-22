@@ -385,196 +385,200 @@ jobs:
           
           echo "✔ KSU installed successfully"
           
-          # Clone SUSFS4KSU for kernel patches only (not KSU integration)
-          echo "📦 Cloning SUSFS4KSU for kernel patches..."
-          # GKI only: pin the verified SUSFS v2.4.0 Android 13 / 5.15 commit.
-          # CLO remains on its existing SUSFS source and integration.
           if [ "${{ matrix.kernel.name }}" = "GKI" ]; then
-            git init susfs4ksu
-            git -C susfs4ksu remote add origin https://gitlab.com/simonpunk/susfs4ksu.git
-            git -C susfs4ksu fetch --depth=1 origin 50603784323cff57fac4bd751429c6b7b88b83dd
-            git -C susfs4ksu checkout --detach FETCH_HEAD
-          else
-            git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b gki-android13-5.15 susfs4ksu
-          fi
+            # Clone SUSFS4KSU for kernel patches only (not KSU integration)
+            echo "📦 Cloning SUSFS4KSU for kernel patches..."
+            # GKI only: pin the verified SUSFS v2.4.0 Android 13 / 5.15 commit.
+            # CLO remains on its existing SUSFS source and integration.
+            if [ "${{ matrix.kernel.name }}" = "GKI" ]; then
+              git init susfs4ksu
+              git -C susfs4ksu remote add origin https://gitlab.com/simonpunk/susfs4ksu.git
+              git -C susfs4ksu fetch --depth=1 origin 50603784323cff57fac4bd751429c6b7b88b83dd
+              git -C susfs4ksu checkout --detach FETCH_HEAD
+            else
+              git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b gki-android13-5.15 susfs4ksu
+            fi
 
-          # echo "☣️ Applying namespace.c Fake Patch (if applicable)"
-          # if grep -q '^#include <trace/hooks/blk.h>$' fs/namespace.c; then
-          #  sed -i '/^#include <trace\/hooks\/blk.h>$/d' fs/namespace.c
-          #  NS_FAKE_PATCHED=1
-          # else
-          #  echo "ℹ️ blk.h include not present in fs/namespace.c — skipping fake patch"
-          #  NS_FAKE_PATCHED=0
-          # fi
+            # echo "☣️ Applying namespace.c Fake Patch (if applicable)"
+            # if grep -q '^#include <trace/hooks/blk.h>$' fs/namespace.c; then
+            #  sed -i '/^#include <trace\/hooks\/blk.h>$/d' fs/namespace.c
+            #  NS_FAKE_PATCHED=1
+            # else
+            #  echo "ℹ️ blk.h include not present in fs/namespace.c — skipping fake patch"
+            #  NS_FAKE_PATCHED=0
+            # fi
 
-          # echo "☣️ Applying task_mmu.c Fake Patch (if applicable)"
-          # if grep -q '^#include <trace/hooks/mm.h>$' fs/proc/task_mmu.c; then
-          #  sed -i '/^#include <trace\/hooks\/mm.h>$/d' fs/proc/task_mmu.c
-          #  MM_FAKE_PATCHED=1
-          # else
-          #  echo "ℹ️ mm.h include not present in fs/proc/task_mmu.c — skipping fake patch"
-          #  MM_FAKE_PATCHED=0
-          # fi
+            # echo "☣️ Applying task_mmu.c Fake Patch (if applicable)"
+            # if grep -q '^#include <trace/hooks/mm.h>$' fs/proc/task_mmu.c; then
+            #  sed -i '/^#include <trace\/hooks\/mm.h>$/d' fs/proc/task_mmu.c
+            #  MM_FAKE_PATCHED=1
+            # else
+            #  echo "ℹ️ mm.h include not present in fs/proc/task_mmu.c — skipping fake patch"
+            #  MM_FAKE_PATCHED=0
+            # fi
 
-          SUSFS_KERNEL_PATCH="$PWD/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android13-5.15.patch"
+            SUSFS_KERNEL_PATCH="$PWD/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android13-5.15.patch"
           
-          # SUSFS_KERNEL_PATCH="$PWD/50_add_susfs_in_gki-android13-5.15.patch"
-          # curl -fsSL -o "$SUSFS_KERNEL_PATCH" \
-          #  "https://raw.githubusercontent.com/nullptr-t-oss/kernel_kit/main/kernel_patches/salami-oos14/susfs/50_add_susfs_in_gki-android13-5.15.patch" \
-          #  || { echo "❌ Failed to download SUSFS patch"; exit 1; }
+            # SUSFS_KERNEL_PATCH="$PWD/50_add_susfs_in_gki-android13-5.15.patch"
+            # curl -fsSL -o "$SUSFS_KERNEL_PATCH" \
+            #  "https://raw.githubusercontent.com/nullptr-t-oss/kernel_kit/main/kernel_patches/salami-oos14/susfs/50_add_susfs_in_gki-android13-5.15.patch" \
+            #  || { echo "❌ Failed to download SUSFS patch"; exit 1; }
 
-          echo "🔧 Applying SUSFS kernel patch..."
-          if patch -p1 < "$SUSFS_KERNEL_PATCH"; then
-            echo "✅ SUSFS patch successfully applied"
-          else
-            echo "⚠️ Patch had rejects — applying known include-only hunks manually"
+            echo "🔧 Applying SUSFS kernel patch..."
+            if patch -p1 < "$SUSFS_KERNEL_PATCH"; then
+              echo "✅ SUSFS patch successfully applied"
+            else
+              echo "⚠️ Patch had rejects — applying known include-only hunks manually"
 
-            if [ -f fs/namespace.c.rej ]; then
-              if ! grep -q 'CL_COPY_MNT_NS BIT(25)' fs/namespace.c; then
-                perl -0pi -e 's{(#include "internal\.h"\n)}{$1#ifdef CONFIG_KSU_SUSFS\n#include <linux/susfs_def.h>\n#endif // #ifdef CONFIG_KSU_SUSFS\n}' fs/namespace.c
-                perl -0pi -e 's{(/\* Maximum number of mounts in a mount namespace \*/\n)}{#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\nextern bool susfs_is_current_ksu_domain(void);\nextern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;\n\n#define CL_COPY_MNT_NS BIT(25) /* used by copy_mnt_ns() */\n#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n\n$1}' fs/namespace.c
+              if [ -f fs/namespace.c.rej ]; then
+                if ! grep -q 'CL_COPY_MNT_NS BIT(25)' fs/namespace.c; then
+                  perl -0pi -e 's{(#include "internal\.h"\n)}{$1#ifdef CONFIG_KSU_SUSFS\n#include <linux/susfs_def.h>\n#endif // #ifdef CONFIG_KSU_SUSFS\n}' fs/namespace.c
+                  perl -0pi -e 's{(/\* Maximum number of mounts in a mount namespace \*/\n)}{#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\nextern bool susfs_is_current_ksu_domain(void);\nextern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;\n\n#define CL_COPY_MNT_NS BIT(25) /* used by copy_mnt_ns() */\n#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n\n$1}' fs/namespace.c
+                fi
+                grep -q 'CL_COPY_MNT_NS BIT(25)' fs/namespace.c || { echo "❌ namespace.c manual inject failed"; exit 1; }
+                rm -f fs/namespace.c.rej fs/namespace.c.orig
               fi
-              grep -q 'CL_COPY_MNT_NS BIT(25)' fs/namespace.c || { echo "❌ namespace.c manual inject failed"; exit 1; }
-              rm -f fs/namespace.c.rej fs/namespace.c.orig
-            fi
 
-            if [ -f fs/proc/task_mmu.c.rej ]; then
-              if ! grep -q 'linux/susfs_def.h' fs/proc/task_mmu.c; then
-                perl -0pi -e 's{(#include <asm/elf\.h>\n)}{#if defined(CONFIG_KSU_SUSFS_SUS_KSTAT) || defined(CONFIG_KSU_SUSFS_SUS_MAP) || defined(CONFIG_KSU_SUSFS_OPEN_REDIRECT)\n#include <linux/susfs_def.h>\n#endif\n\n$1}' fs/proc/task_mmu.c
+              if [ -f fs/proc/task_mmu.c.rej ]; then
+                if ! grep -q 'linux/susfs_def.h' fs/proc/task_mmu.c; then
+                  perl -0pi -e 's{(#include <asm/elf\.h>\n)}{#if defined(CONFIG_KSU_SUSFS_SUS_KSTAT) || defined(CONFIG_KSU_SUSFS_SUS_MAP) || defined(CONFIG_KSU_SUSFS_OPEN_REDIRECT)\n#include <linux/susfs_def.h>\n#endif\n\n$1}' fs/proc/task_mmu.c
+                fi
+                grep -q 'linux/susfs_def.h' fs/proc/task_mmu.c || { echo "❌ task_mmu.c manual inject failed"; exit 1; }
+                rm -f fs/proc/task_mmu.c.rej fs/proc/task_mmu.c.orig
               fi
-              grep -q 'linux/susfs_def.h' fs/proc/task_mmu.c || { echo "❌ task_mmu.c manual inject failed"; exit 1; }
-              rm -f fs/proc/task_mmu.c.rej fs/proc/task_mmu.c.orig
+
+              if find . -name '*.rej' ! -name 'mkcompile_h.rej' | grep -q .; then
+                echo "❌ Unexpected rejects remain"
+                find . -name '*.rej' ! -name 'mkcompile_h.rej' | while read -r r; do
+                  echo "=== $r ==="; cat "$r"
+                done
+                exit 1
+              fi
+              echo "✅ SUSFS patch applied (with manual include fixups)"
+            fi
+            rm -f "$SUSFS_KERNEL_PATCH"
+
+            HIDE=$(find -L drivers/kernelsu -name selinux_hide.c 2>/dev/null | head -1)
+            if [ -n "$HIDE" ] && ! grep -q fake_state "$HIDE"; then
+              echo "🔁 New selinux_hide model: exporting helpers + fake_state -> backup_sepolicy"
+
+              # declares the helpers static; export them so the kernel side can link
+              sed -i -E 's/^static (int|void) (security_context_to_sid_with_policy|security_sid_to_context_with_policy|security_compute_av_user_with_policy)\(/\1 \2(/' "$HIDE"
+              grep -n '^[a-z].*_with_policy(struct' "$HIDE"
+              if grep -n '^static .*_with_policy(' "$HIDE"; then
+                echo "❌ helpers still static"; exit 1
+              fi
+
+              FS=security/selinux/selinuxfs.c
+              HK=security/selinux/hooks.c
+              E1='extern struct selinux_policy *backup_sepolicy;'
+              E2='extern int security_context_to_sid_with_policy(struct selinux_policy *policy, const char *scontext, u32 scontext_len, u32 *sid, u32 def_sid, gfp_t gfp_flags, u32 *orig_sid_p, int *orig_rc_p);'
+              E3='extern int security_sid_to_context_with_policy(struct selinux_policy *policy, u32 sid, char **scontext, u32 *scontext_len);'
+              E4='extern void security_compute_av_user_with_policy(struct selinux_policy *policy, u32 ssid, u32 tsid, u16 tclass, struct av_decision *avd);'
+
+              sed -i \
+                -e "s|^extern struct selinux_state fake_state;|${E1}\n${E2}\n${E3}\n${E4}|" \
+                -e 's|security_context_to_sid(&fake_state, buf, size, &sid, GFP_KERNEL)|security_context_to_sid_with_policy(backup_sepolicy, buf, size, \&sid, SECSID_NULL, GFP_KERNEL, NULL, NULL)|' \
+                -e 's|security_sid_to_context(&fake_state, sid, &canon, &len)|security_sid_to_context_with_policy(backup_sepolicy, sid, \&canon, \&len)|' \
+                -e 's|security_context_str_to_sid(&fake_state, scon, &ssid, GFP_KERNEL)|security_context_to_sid_with_policy(backup_sepolicy, scon, strlen(scon), \&ssid, SECSID_NULL, GFP_KERNEL, NULL, NULL)|' \
+                -e 's|security_context_str_to_sid(&fake_state, tcon, &tsid, GFP_KERNEL)|security_context_to_sid_with_policy(backup_sepolicy, tcon, strlen(tcon), \&tsid, SECSID_NULL, GFP_KERNEL, NULL, NULL)|' \
+                -e 's|security_compute_av_user(&fake_state, ssid, tsid, tclass, &avd)|security_compute_av_user_with_policy(backup_sepolicy, ssid, tsid, tclass, \&avd)|' \
+                "$FS"
+
+              sed -i \
+                -e "s|^extern struct selinux_state fake_state;|${E1}\n${E2}|" \
+                -e 's|security_context_to_sid(&fake_state, value, size, &tmp_sid, GFP_KERNEL)|security_context_to_sid_with_policy(backup_sepolicy, value, size, \&tmp_sid, SECSID_NULL, GFP_KERNEL, NULL, NULL)|' \
+                "$HK"
+
+              if grep -n 'fake_state' "$FS" "$HK"; then
+                echo "❌ fake_state references remain"; exit 1
+              fi
+              echo "✅ fake_state converted"
+            else
+              echo "ℹ️ Old selinux_hide model: keeping fake_state as-is"
             fi
 
-            if find . -name '*.rej' ! -name 'mkcompile_h.rej' | grep -q .; then
-              echo "❌ Unexpected rejects remain"
-              find . -name '*.rej' ! -name 'mkcompile_h.rej' | while read -r r; do
-                echo "=== $r ==="; cat "$r"
-              done
-              exit 1
+            echo "🔧 Applying SUSFS -> KernelSU patch..."
+            KSU_PATCH="susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
+          
+            echo "📄 Forcing SUSFS source injection..."
+          
+            # Always replace fs/susfs.c
+            mkdir -p fs
+            cp -f susfs4ksu/kernel_patches/fs/susfs.c fs/susfs.c
+            echo "✔ Copied fs/susfs.c"
+          
+            # Always replace include/linux/susfs.h
+            mkdir -p include/linux
+            cp -f susfs4ksu/kernel_patches/include/linux/susfs.h include/linux/susfs.h
+            echo "✔ Copied include/linux/susfs.h"
+          
+            # Also install missing susfs_def.h
+            if [ -f susfs4ksu/kernel_patches/include/linux/susfs_def.h ]; then
+              cp -f susfs4ksu/kernel_patches/include/linux/susfs_def.h include/linux/susfs_def.h
+              echo "✔ Copied include/linux/susfs_def.h"
+            else
+              echo "⚠️ susfs_def.h not found in repo"
             fi
-            echo "✅ SUSFS patch applied (with manual include fixups)"
-          fi
-          rm -f "$SUSFS_KERNEL_PATCH"
-
-          HIDE=$(find -L drivers/kernelsu -name selinux_hide.c 2>/dev/null | head -1)
-          if [ -n "$HIDE" ] && ! grep -q fake_state "$HIDE"; then
-            echo "🔁 New selinux_hide model: exporting helpers + fake_state -> backup_sepolicy"
-
-            # declares the helpers static; export them so the kernel side can link
-            sed -i -E 's/^static (int|void) (security_context_to_sid_with_policy|security_sid_to_context_with_policy|security_compute_av_user_with_policy)\(/\1 \2(/' "$HIDE"
-            grep -n '^[a-z].*_with_policy(struct' "$HIDE"
-            if grep -n '^static .*_with_policy(' "$HIDE"; then
-              echo "❌ helpers still static"; exit 1
+          
+            echo "🔍 Verifying SUSFS files..."
+            for f in fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h; do
+              if [ -f "$f" ]; then echo "✔ Found: $f"; else echo "❌ Missing: $f"; fi
+            done
+          
+            # Clean up SUSFS repo (we only needed kernel patches, not KSU integration)
+            rm -rf susfs4ksu
+          
+            # Create symbolic link for drivers/kernelsu (if needed by build system)
+            if [ ! -L "drivers/kernelsu" ]; then
+              ln -sf ../KernelSU drivers/kernelsu
+              echo "✔ Created drivers/kernelsu symlink"
             fi
 
-            FS=security/selinux/selinuxfs.c
-            HK=security/selinux/hooks.c
-            E1='extern struct selinux_policy *backup_sepolicy;'
-            E2='extern int security_context_to_sid_with_policy(struct selinux_policy *policy, const char *scontext, u32 scontext_len, u32 *sid, u32 def_sid, gfp_t gfp_flags, u32 *orig_sid_p, int *orig_rc_p);'
-            E3='extern int security_sid_to_context_with_policy(struct selinux_policy *policy, u32 sid, char **scontext, u32 *scontext_len);'
-            E4='extern void security_compute_av_user_with_policy(struct selinux_policy *policy, u32 ssid, u32 tsid, u16 tclass, struct av_decision *avd);'
+            echo "✅ SUSFS build wiring verified"
 
-            sed -i \
-              -e "s|^extern struct selinux_state fake_state;|${E1}\n${E2}\n${E3}\n${E4}|" \
-              -e 's|security_context_to_sid(&fake_state, buf, size, &sid, GFP_KERNEL)|security_context_to_sid_with_policy(backup_sepolicy, buf, size, \&sid, SECSID_NULL, GFP_KERNEL, NULL, NULL)|' \
-              -e 's|security_sid_to_context(&fake_state, sid, &canon, &len)|security_sid_to_context_with_policy(backup_sepolicy, sid, \&canon, \&len)|' \
-              -e 's|security_context_str_to_sid(&fake_state, scon, &ssid, GFP_KERNEL)|security_context_to_sid_with_policy(backup_sepolicy, scon, strlen(scon), \&ssid, SECSID_NULL, GFP_KERNEL, NULL, NULL)|' \
-              -e 's|security_context_str_to_sid(&fake_state, tcon, &tsid, GFP_KERNEL)|security_context_to_sid_with_policy(backup_sepolicy, tcon, strlen(tcon), \&tsid, SECSID_NULL, GFP_KERNEL, NULL, NULL)|' \
-              -e 's|security_compute_av_user(&fake_state, ssid, tsid, tclass, &avd)|security_compute_av_user_with_policy(backup_sepolicy, ssid, tsid, tclass, \&avd)|' \
-              "$FS"
+            CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+            cat >> "$CONFIG_FILE" << 'EOF'
+            CONFIG_KSU_SUSFS=y
+            CONFIG_KSU_SUSFS_SUS_PATH=y
+            CONFIG_KSU_SUSFS_SUS_MOUNT=y
+            CONFIG_KSU_SUSFS_SUS_KSTAT=y
+            CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+            CONFIG_KSU_SUSFS_ENABLE_LOG=y
+            CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+            CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+            CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+            CONFIG_KSU_SUSFS_SUS_MAP=y
+            EOF
 
-            sed -i \
-              -e "s|^extern struct selinux_state fake_state;|${E1}\n${E2}|" \
-              -e 's|security_context_to_sid(&fake_state, value, size, &tmp_sid, GFP_KERNEL)|security_context_to_sid_with_policy(backup_sepolicy, value, size, \&tmp_sid, SECSID_NULL, GFP_KERNEL, NULL, NULL)|' \
-              "$HK"
+            # echo "↩️ Reverting namespace.c Fake Patch (if applicable)"
+            # if [ "$NS_FAKE_PATCHED" = "1" ] && ! grep -q 'trace/hooks/blk.h' fs/namespace.c; then
+            #  if grep -q '^#include "internal.h"$' fs/namespace.c; then
+            #    sed -i '/^#include "internal.h"$/a #include <trace/hooks/blk.h>' fs/namespace.c
+            #    echo "✔ Restored blk.h include"
+            #  else
+            #    echo "⚠️ Anchor #include \"internal.h\" not found — could not restore blk.h include, check fs/namespace.c manually"
+            #  fi
+            # else
+            #  echo "ℹ️ Skipping blk.h restore (not fake-patched or already present)"
+            # fi
 
-            if grep -n 'fake_state' "$FS" "$HK"; then
-              echo "❌ fake_state references remain"; exit 1
-            fi
-            echo "✅ fake_state converted"
+            # echo "↩️ Reverting task_mmu.c Fake Patch (if applicable)"
+            # if [ "$MM_FAKE_PATCHED" = "1" ] && ! grep -q 'trace/hooks/mm.h' fs/proc/task_mmu.c; then
+            #  if grep -q '^#include <linux/pkeys.h>$' fs/proc/task_mmu.c; then
+            #    sed -i '/^#include <linux\/pkeys.h>$/a #include <trace/hooks/mm.h>' fs/proc/task_mmu.c
+            #    echo "✔ Restored mm.h include"
+            #  else
+            #    echo "⚠️ Anchor #include <linux/pkeys.h> not found — could not restore mm.h include, check fs/proc/task_mmu.c manually"
+            #  fi
+            # else
+            #  echo "ℹ️ Skipping mm.h restore (not fake-patched or already present)"
+            # fi
+          
+            echo "🎉 KSU Config + SUSFS Integration setup complete!"
           else
-            echo "ℹ️ Old selinux_hide model: keeping fake_state as-is"
+            echo "ℹ️ SUSFS integration is intentionally limited to GKI; skipping for ${ matrix.kernel.name }."
           fi
-
-          echo "🔧 Applying SUSFS -> KernelSU patch..."
-          KSU_PATCH="susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
-          
-          echo "📄 Forcing SUSFS source injection..."
-          
-          # Always replace fs/susfs.c
-          mkdir -p fs
-          cp -f susfs4ksu/kernel_patches/fs/susfs.c fs/susfs.c
-          echo "✔ Copied fs/susfs.c"
-          
-          # Always replace include/linux/susfs.h
-          mkdir -p include/linux
-          cp -f susfs4ksu/kernel_patches/include/linux/susfs.h include/linux/susfs.h
-          echo "✔ Copied include/linux/susfs.h"
-          
-          # Also install missing susfs_def.h
-          if [ -f susfs4ksu/kernel_patches/include/linux/susfs_def.h ]; then
-            cp -f susfs4ksu/kernel_patches/include/linux/susfs_def.h include/linux/susfs_def.h
-            echo "✔ Copied include/linux/susfs_def.h"
-          else
-            echo "⚠️ susfs_def.h not found in repo"
-          fi
-          
-          echo "🔍 Verifying SUSFS files..."
-          for f in fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h; do
-            if [ -f "$f" ]; then echo "✔ Found: $f"; else echo "❌ Missing: $f"; fi
-          done
-          
-          # Clean up SUSFS repo (we only needed kernel patches, not KSU integration)
-          rm -rf susfs4ksu
-          
-          # Create symbolic link for drivers/kernelsu (if needed by build system)
-          if [ ! -L "drivers/kernelsu" ]; then
-            ln -sf ../KernelSU drivers/kernelsu
-            echo "✔ Created drivers/kernelsu symlink"
-          fi
-
-          echo "✅ SUSFS build wiring verified"
-
-          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          cat >> "$CONFIG_FILE" << 'EOF'
-          CONFIG_KSU_SUSFS=y
-          CONFIG_KSU_SUSFS_SUS_PATH=y
-          CONFIG_KSU_SUSFS_SUS_MOUNT=y
-          CONFIG_KSU_SUSFS_SUS_KSTAT=y
-          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
-          CONFIG_KSU_SUSFS_ENABLE_LOG=y
-          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
-          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
-          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
-          CONFIG_KSU_SUSFS_SUS_MAP=y
-          EOF
-
-          # echo "↩️ Reverting namespace.c Fake Patch (if applicable)"
-          # if [ "$NS_FAKE_PATCHED" = "1" ] && ! grep -q 'trace/hooks/blk.h' fs/namespace.c; then
-          #  if grep -q '^#include "internal.h"$' fs/namespace.c; then
-          #    sed -i '/^#include "internal.h"$/a #include <trace/hooks/blk.h>' fs/namespace.c
-          #    echo "✔ Restored blk.h include"
-          #  else
-          #    echo "⚠️ Anchor #include \"internal.h\" not found — could not restore blk.h include, check fs/namespace.c manually"
-          #  fi
-          # else
-          #  echo "ℹ️ Skipping blk.h restore (not fake-patched or already present)"
-          # fi
-
-          # echo "↩️ Reverting task_mmu.c Fake Patch (if applicable)"
-          # if [ "$MM_FAKE_PATCHED" = "1" ] && ! grep -q 'trace/hooks/mm.h' fs/proc/task_mmu.c; then
-          #  if grep -q '^#include <linux/pkeys.h>$' fs/proc/task_mmu.c; then
-          #    sed -i '/^#include <linux\/pkeys.h>$/a #include <trace/hooks/mm.h>' fs/proc/task_mmu.c
-          #    echo "✔ Restored mm.h include"
-          #  else
-          #    echo "⚠️ Anchor #include <linux/pkeys.h> not found — could not restore mm.h include, check fs/proc/task_mmu.c manually"
-          #  fi
-          # else
-          #  echo "ℹ️ Skipping mm.h restore (not fake-patched or already present)"
-          # fi
-          
-          echo "🎉 KSU Config + SUSFS Integration setup complete!"
 
       - name: "📝 Append custom Makefile line"
         working-directory: ${{ env.KERNEL_LOC_DIR }}/${{ env.KERNEL_NAME }}
