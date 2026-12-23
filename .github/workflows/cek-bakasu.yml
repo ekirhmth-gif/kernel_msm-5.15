@@ -1,0 +1,20 @@
+name: "Cek BakaSU"
+
+on:
+  workflow_dispatch:
+
+jobs:
+  cek:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Cek struktur selinux_hide"
+        run: |
+          git clone -q https://github.com/Baka-SU/BakaSU.git
+          cd BakaSU
+          git checkout -q 5a0e8dd6
+          echo "=== FILE ==="
+          ls kernel/feature/selinux_hide*
+          echo "=== HELPERS ==="
+          grep -rnE '_with_policy\(|fake_state|backup_sepolicy;' kernel --include='*.[ch]' || true
+          echo "=== SUSFS COMPAT ==="
+          cat kernel/tools/susfs_compat.mk
